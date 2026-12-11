@@ -59,11 +59,12 @@ export default async function handler(req, res) {
         // Decode audio
         const buffer = Buffer.from(audio, "base64");
 
-        if (buffer.length < 1000) {
-            return res.status(400).json({
-                error: "Audio recording is empty or too short."
-            });
-        }
+        if (buffer.length === 0) {
+    return res.status(400).json({
+        error: "No audio data received."
+    });
+}console.log("Received audio bytes:", buffer.length);
+console.log("Audio MIME type:", cleanMime);
 
         console.log("Audio format:", cleanMime);
         console.log("Audio size:", buffer.length);
