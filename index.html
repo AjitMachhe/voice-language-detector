@@ -168,6 +168,10 @@ async function startRecording() {
                 type: recorder.mimeType
             });
 
+                console.log("Audio MIME:", audioBlob.type);
+                console.log("Audio size:", audioBlob.size, "bytes");
+                console.log("Recorder MIME:", recorder.mimeType);
+
             stream.getTracks().forEach(track => track.stop());
 
             await processAudio(audioBlob);
