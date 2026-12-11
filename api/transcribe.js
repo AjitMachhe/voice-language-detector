@@ -11,60 +11,112 @@ export default async function handler(req, res) {
 
         const { audio, mimeType } = req.body || {};
 
-        if (!audio) {
-            return res.status(400).json({
-                error: "No audio received"
+        const apiKey = process.env.GROQ_API_KEY;
+
+        if (!apiKey) {
+            return res.status(500).json({
+                error: "Groq API key is missing."
             });
         }
 
-        if (typeof audio !== "string" ||
-            audio.length > 5_000_000) {
+        if (!audio) {
+            return res.status(400).json({
+                error: "No audio received."
+            });
+        }
+
+        if (typeof audio !== "string" || audio.length > 5_000_000) {
             return res.status(413).json({
                 error: "Audio is too large. Record a shorter clip."
             });
         }
 
-        // Convert base64 into audio file
+        // Clean MIME type
+        const cleanMime = (mimeType || "")
+            .split(";")[0]
+            .trim()
+            .toLowerCase();
+
+        // Supported audio formats
+        const extensions = {
+            "audio/webm": "webm",
+            "audio/mp4": "mp4",
+            "audio/ogg": "ogg",
+            "audio/wav": "wav",
+            "audio/mpeg": "mp3",
+            "audio/mp3": "mp3",
+            "audio/x-m4a": "m4a"
+        };
+
+        const extension = extensions[cleanMime];
+
+        if (!extension) {
+            return res.status(400).json({
+                error: "Unsupported audio format: " + cleanMime
+            });
+        }
+
+        // Decode audio
         const buffer = Buffer.from(audio, "base64");
 
-        const type = mimeType || "audio/webm";
+        if (buffer.length < 1000) {
+            return res.status(400).json({
+                error: "Audio recording is empty or too short."
+            });
+        }
 
-        const extension = type.includes("mp4") ? "mp4" : "webm";
+        console.log("Audio format:", cleanMime);
+        console.log("Audio size:", buffer.length);
+
+        // Create proper audio file
+        const audioFile = new Blob(
+            [buffer],
+            { type: cleanMime }
+        );
 
         const formData = new FormData();
 
         formData.append(
             "file",
-            new Blob([buffer], { type }),
+            audioFile,
             `recording.${extension}`
         );
 
-        // Multilingual Whisper model
-        formData.append("model", "whisper-large-v3");
+        formData.append(
+            "model",
+            "whisper-large-v3"
+        );
 
-        formData.append("response_format", "verbose_json");
+        formData.append(
+            "response_format",
+            "verbose_json"
+        );
 
-        // Do not specify language.
-        // AI will detect it automatically.
+        // Automatic language detection
+        // Do not pass the language parameter.
 
-        const groqResponse = await fetch(
+        const response = await fetch(
             "https://api.groq.com/openai/v1/audio/transcriptions",
             {
                 method: "POST",
 
                 headers: {
-                    Authorization: `Bearer ${process.env.GROQ_API_KEY}`
+                    Authorization: `Bearer ${apiKey.trim()}`
                 },
 
                 body: formData
             }
         );
 
-        const result = await groqResponse.json();
+        const result = await response.json();
 
-        if (!groqResponse.ok) {
-            return res.status(groqResponse.status).json({
-                error: result.error?.message || "AI transcription failed"
+        if (!response.ok) {
+
+            console.error("Groq error:", result);
+
+            return res.status(response.status).json({
+                error: result.error?.message ||
+                    "Groq could not process this audio."
             });
         }
 
@@ -75,17 +127,14 @@ export default async function handler(req, res) {
 
     } catch (error) {
 
-        console.error(error);
+        console.error("Server error:", error);
 
         return res.status(500).json({
-            error: "Server error. Please try again."
+            error: error.message || "Internal server error."
         });
-
     }
-
 }
 
-// Allow audio requests within the normal Vercel payload limit.
 export const config = {
     api: {
         bodyParser: {
