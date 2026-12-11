@@ -1,0 +1,263 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Language Detector</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 25px;
+            font-family: Arial, sans-serif;
+            background: #f3f6fb;
+            color: #1e293b;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 50px auto;
+            background: white;
+            padding: 30px;
+            border-radius: 18px;
+            box-shadow: 0 5px 25px #00000010;
+            text-align: center;
+        }
+
+        h1 {
+            color: #174a82;
+        }
+
+        .subtitle {
+            color: #64748b;
+        }
+
+        button {
+            border: none;
+            padding: 15px 25px;
+            margin: 10px;
+            border-radius: 10px;
+            font-size: 16px;
+            cursor: pointer;
+            color: white;
+        }
+
+        #startBtn {
+            background: #15803d;
+        }
+
+        #stopBtn {
+            background: #dc2626;
+        }
+
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .result {
+            margin-top: 25px;
+            padding: 20px;
+            background: #f1f5f9;
+            border-radius: 12px;
+            text-align: left;
+            overflow-wrap: anywhere;
+        }
+
+        .language {
+            color: #15803d;
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        #status {
+            margin-top: 20px;
+            color: #475569;
+        }
+
+        #speech {
+            white-space: pre-wrap;
+            line-height: 1.8;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Voice Language Detector</h1>
+
+    <p class="subtitle">
+        Automatically identify English, Hindi and Marathi
+    </p>
+
+    <button id="startBtn" onclick="startRecording()">
+        🎤 Start Recording
+    </button>
+
+    <button id="stopBtn" onclick="stopRecording()" disabled>
+        Stop Recording
+    </button>
+
+    <p id="status">Ready to record</p>
+
+    <div class="result">
+
+        <h3>Detected Language</h3>
+
+        <div class="language" id="language">
+            --
+        </div>
+
+        <h3>Recognized Speech</h3>
+
+        <p id="speech">
+            Your speech will appear here.
+        </p>
+
+    </div>
+
+</div>
+
+<script>
+
+let recorder;
+let audioChunks = [];
+
+const startBtn = document.getElementById("startBtn");
+const stopBtn = document.getElementById("stopBtn");
+const statusText = document.getElementById("status");
+
+async function startRecording() {
+
+    try {
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+            audio: true
+        });
+
+        let mimeType = "";
+
+        if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+            mimeType = "audio/webm;codecs=opus";
+        } else if (MediaRecorder.isTypeSupported("audio/mp4")) {
+            mimeType = "audio/mp4";
+        }
+
+        recorder = mimeType
+            ? new MediaRecorder(stream, { mimeType })
+            : new MediaRecorder(stream);
+
+        audioChunks = [];
+
+        recorder.ondataavailable = event => {
+            if (event.data.size > 0) {
+                audioChunks.push(event.data);
+            }
+        };
+
+        recorder.onstop = async () => {
+
+            const audioBlob = new Blob(audioChunks, {
+                type: recorder.mimeType
+            });
+
+            stream.getTracks().forEach(track => track.stop());
+
+            await processAudio(audioBlob);
+        };
+
+        recorder.start();
+
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+
+        statusText.innerText = "🔴 Recording... Speak now.";
+
+    } catch (error) {
+
+        statusText.innerText =
+            "Microphone error: " + error.message;
+
+    }
+}
+
+function stopRecording() {
+
+    if (recorder && recorder.state === "recording") {
+
+        recorder.stop();
+
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+
+        statusText.innerText = "Processing your voice...";
+
+    }
+}
+
+async function processAudio(audioBlob) {
+
+    try {
+
+        const reader = new FileReader();
+
+        const base64Audio = await new Promise((resolve, reject) => {
+
+            reader.onloadend = () => {
+                resolve(reader.result.split(",")[1]);
+            };
+
+            reader.onerror = reject;
+
+            reader.readAsDataURL(audioBlob);
+
+        });
+
+        const response = await fetch("/api/transcribe", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                audio: base64Audio,
+                mimeType: audioBlob.type
+            })
+
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.error || "Transcription failed");
+        }
+
+        document.getElementById("language").innerText =
+            result.language || "Unknown";
+
+        document.getElementById("speech").innerText =
+            result.text || "No speech detected.";
+
+        statusText.innerText = "Detection completed!";
+
+    } catch (error) {
+
+        statusText.innerText = "Error: " + error.message;
+
+    }
+
+}
+
+</script>
+
+</body>
+</html>
